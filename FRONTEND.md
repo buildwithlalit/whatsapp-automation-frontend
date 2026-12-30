@@ -27,7 +27,7 @@ frontend/frontend/
 │   │   │   ├── interceptors/
 │   │   │   │   └── auth.interceptor.ts   # Attaches Bearer JWT (skips /auth/login)
 │   │   │   ├── models/
-│   │   │   │   └── whatsapp.model.ts     # LoginResponse, WhatsAppStatus, Chat, Message
+│   │   │   │   └── whatsapp.model.ts     # LoginResponse, WhatsAppStatus, Chat, Message, Member
 │   │   │   └── services/
 │   │   │       ├── api.ts                # Legacy/unused combined API + socket service
 │   │   │       ├── auth.service.ts       # Signal auth state + SSR-safe localStorage
@@ -135,7 +135,10 @@ Client routes (`src/app/app.routes.ts`):
   - `message:new` — appends to active chat (deduplicated by `messageId`) and reloads chats
   - `chat:update` — reloads chats
   - `member:new` / `member:update` — inserts or updates gym member registrations in real time
-- Sidebar provides **Chats** and **Members** tabs; the **Members** view displays registration fields (name, phone, email, age, address, plan type), welcome delivery status (`sent` / `pending` / `failed`), **Open Chat**, and **Retry Welcome** actions.
+- Sidebar provides **Chats** and **Members** tabs; the **Members** view displays registration fields, date of birth, preferred trial slot, welcome delivery status, and referral codes/progress for paid members.
+- Incoming replies matching the advertised trial slots are stored on the member and appear in the member details.
+- New leads receive the immediate registration welcome/enquiry confirmation and scheduled day-1/day-3 follow-ups until marked paid. Paid-member details let the admin set an expiry date for its 7-day reminder; lead details show follow-up and owner-alert delivery status.
+- The **Announcements** dialog previews the current paid-member audience, requires confirmation, queues messages with randomized 5–15 second delays, and shows/cancels pending campaigns. It enforces 50 daily send attempts; audiences above 50 require confirmation and continue over multiple days.
 - Supports opening the QR dialog (`generateQR()` → `POST /api/whatsapp/connect`), selecting a chat (`openChat()`), sending messages (`sendMessage()`, restores draft on error), and logging out (`logout()`).
 - Disconnects the socket in `ngOnDestroy()`.
 

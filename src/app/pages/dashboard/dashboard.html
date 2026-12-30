@@ -6,6 +6,9 @@
       <span class="status" [class.connected]="connected()">
         {{ status() }}
       </span>
+      <button type="button" class="announcement-button" (click)="openAnnouncementDialog()">
+        Announcements
+      </button>
 
       @if (!connected()) {
         <button
@@ -59,6 +62,14 @@
               <span class="status-pill" [class]="member.welcomeStatus">
                 {{ member.welcomeStatus }}
               </span>
+              @if (member.paymentStatus === 'paid') {
+                <span class="status-pill sent">PAID</span>
+              } @else if (member.paymentStatus === 'link_sent') {
+                <span class="status-pill pending">UPI</span>
+              }
+              @if (member.reminderStatus === 'scheduled') {
+                <span class="status-pill scheduled">REM</span>
+              }
             </span>
           </button>
         } @empty {
@@ -103,6 +114,13 @@
         </header>
 
         <div class="member-details-scroll">
+          @if (memberSuccess()) {
+            <p class="banner success">{{ memberSuccess() }}</p>
+          }
+          @if (memberError()) {
+            <p class="banner error">{{ memberError() }}</p>
+          }
+
           <div class="member-card">
             <div class="member-card-header">
               <h3>Registration Details</h3>
@@ -112,31 +130,15 @@
             </div>
 
             <dl class="member-fields">
-              <div>
-                <dt>Phone</dt>
-                <dd>{{ member.phone }}</dd>
-              </div>
-              <div>
-                <dt>Email</dt>
-                <dd>{{ member.email || '—' }}</dd>
-              </div>
-              <div>
-                <dt>Age</dt>
-                <dd>{{ member.age ?? '—' }}</dd>
-              </div>
-              <div>
-                <dt>Plan Type</dt>
-                <dd>{{ member.planType || '—' }}</dd>
-              </div>
-              <div class="full-width">
-                <dt>Address</dt>
-                <dd>{{ member.address || '—' }}</dd>
-              </div>
+              <div><dt>Phone</dt><dd>{{ member.phone }}</dd></div>
+              <div><dt>Email</dt><dd>{{ member.email || '—' }}</dd></div>
+              <div><dt>Age</dt><dd>{{ member.age ?? '—' }}</dd></div>
+              <div><dt>Date of Birth</dt><dd>{{ member.dateOfBirth ? (member.dateOfBirth | date:'mediumDate') : '—' }}</dd></div>
+              <div><dt>Preferred Trial Slot</dt><dd>{{ member.preferredTrialSlot || 'Not selected' }}</dd></div>
+              <div><dt>Plan Type</dt><dd>{{ member.planType || '—' }}</dd></div>
+              <div class="full-width"><dt>Address</dt><dd>{{ member.address || '—' }}</dd></div>
               @if (member.welcomeSentAt) {
-                <div>
-                  <dt>Welcome Sent</dt>
-                  <dd>{{ member.welcomeSentAt | date:'medium' }}</dd>
-                </div>
+                <div><dt>Welcome Sent</dt><dd>{{ member.welcomeSentAt | date:'medium' }}</dd></div>
               }
               @if (member.welcomeError) {
                 <div class="full-width">
@@ -145,9 +147,250 @@
                 </div>
               }
             </dl>
+          </div>
 
-            @if (memberError()) {
-              <p class="error-message">{{ memberError() }}</p>
+          @if (member.paymentStatus === 'paid') {
+            <div class="member-card">
+              <div class="member-card-header">
+                <h3>Referral Rewards</h3>
+                <span class="status-pill sent">ACTIVE</span>
+              </div>
+              <dl class="member-fields">
+                <div><dt>Referral Code</dt><dd>{{ member.referralCode || 'Generating...' }}</dd></div>
+                <div><dt>Successful Referrals</dt><dd>{{ member.successfulReferralCount ?? 0 }}</dd></div>
+                <div class="full-width"><dt>Reward</dt><dd>One free month for every 3 successful referrals.</dd></div>
+              </dl>
+            </div>
+          }
+
+          <div class="member-card">
+            <div class="member-card-header">
+              <h3>Online Payment (UPI)</h3>
+              <span class="status-pill" [class]="member.paymentStatus === 'paid' ? 'sent' : member.paymentStatus === 'link_sent' ? 'pending' : 'failed'">
+                {{ member.paymentStatus || 'unpaid' }}
+              </span>
+            </div>
+
+            <div class="form-grid">
+              <label>
+                Amount (Rs.)
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="e.g. 1500"
+                  [ngModel]="paymentAmount()"
+                  (ngModelChange)="paymentAmount.set($event)"
+                />
+              </label>
+
+              <label>
+                UPI ID
+                <input
+                  type="text"
+                  placeholder="yourgym@upi (optional if set on server)"
+                  [ngModel]="upiId()"
+                  (ngModelChange)="upiId.set($event)"
+                />
+              </label>
+
+              <label class="full-width">
+                Payment Note (optional)
+                <input
+                  type="text"
+                  placeholder="e.g. Monthly gym membership"
+                  [ngModel]="paymentNote()"
+                  (ngModelChange)="paymentNote.set($event)"
+                />
+              </label>
+            </div>
+
+            <div class="card-actions">
+              <button
+                type="button"
+                (click)="sendUpiPayment(member)"
+                [disabled]="!connected() || sendingUpi()"
+                [title]="connected() ? 'Send UPI ID & payment link on WhatsApp' : 'Connect WhatsApp first'"
+              >
+                {{ sendingUpi() ? 'Sending UPI...' : 'Send UPI on WhatsApp' }}
+              </button>
+
+              @if (member.paymentStatus !== 'paid') {
+                <button
+                  class="secondary-button"
+                  type="button"
+                  (click)="markPayment(member, 'online', 'paid')"
+                  [disabled]="updatingPayment()"
+                >
+                  Mark Paid (Online)
+                </button>
+                <button
+                  class="secondary-button"
+                  type="button"
+                  (click)="markPayment(member, 'cash', 'paid')"
+                  [disabled]="updatingPayment()"
+                >
+                  Mark Paid (Cash)
+                </button>
+              } @else {
+                <button
+                  class="secondary-button"
+                  type="button"
+                  (click)="markPayment(member, member.paymentMode === 'cash' ? 'cash' : 'online', 'unpaid')"
+                  [disabled]="updatingPayment()"
+                >
+                  Mark Unpaid
+                </button>
+              }
+            </div>
+
+            @if (member.paymentSentAt) {
+              <p class="meta-note">UPI sent {{ member.paymentSentAt | date:'medium' }}</p>
+            }
+            @if (member.paymentPaidAt) {
+              <p class="meta-note">Paid ({{ member.paymentMode }}) {{ member.paymentPaidAt | date:'medium' }}</p>
+            }
+            @if (member.paymentError) {
+              <p class="delivery-error meta-note">{{ member.paymentError }}</p>
+            }
+          </div>
+
+          @if (member.paymentStatus === 'paid') {
+            <div class="member-card">
+              <div class="member-card-header">
+                <h3>Membership Expiry</h3>
+                <span class="status-pill scheduled">7-day reminder</span>
+              </div>
+              <div class="form-grid">
+                <label class="full-width">
+                  Membership expires on
+                  <input
+                    type="date"
+                    [ngModel]="membershipExpiresOn()"
+                    (ngModelChange)="membershipExpiresOn.set($event)"
+                  />
+                </label>
+              </div>
+              <div class="card-actions">
+                <button
+                  type="button"
+                  (click)="saveMembershipExpiry(member)"
+                  [disabled]="savingExpiry()"
+                >
+                  {{ savingExpiry() ? 'Saving...' : 'Save expiry date' }}
+                </button>
+              </div>
+              @if (member.expiryReminderLastSentFor) {
+                <p class="meta-note">Expiry reminder sent for {{ member.expiryReminderLastSentFor }}.</p>
+              }
+              @if (member.expiryReminderError) {
+                <p class="delivery-error meta-note">{{ member.expiryReminderError }}</p>
+              }
+            </div>
+          }
+
+          @if (member.leadFollowUpStatus && member.leadFollowUpStatus !== 'none') {
+            <div class="member-card">
+              <div class="member-card-header">
+                <h3>Automatic Lead Follow-up</h3>
+                <span class="status-pill" [class]="member.leadFollowUpStatus">
+                  {{ member.leadFollowUpStatus }}
+                </span>
+              </div>
+              <p class="meta-note">
+                Follow-ups sent: {{ member.leadFollowUpStep ?? 0 }} / 2.
+                @if (member.leadFollowUpNextAt) {
+                  Next follow-up: {{ member.leadFollowUpNextAt | date:'medium' }}.
+                }
+              </p>
+              @if (member.leadFollowUpLastSentAt) {
+                <p class="meta-note">Last follow-up sent {{ member.leadFollowUpLastSentAt | date:'medium' }}.</p>
+              }
+              @if (member.leadFollowUpError) {
+                <p class="delivery-error meta-note">{{ member.leadFollowUpError }}</p>
+              }
+              @if (member.leadOwnerNotificationStatus && member.leadOwnerNotificationStatus !== 'not_needed') {
+                <p class="meta-note">
+                  Owner WhatsApp alert: {{ member.leadOwnerNotificationStatus }}
+                  @if (member.leadOwnerNotificationSentAt) {
+                    · {{ member.leadOwnerNotificationSentAt | date:'medium' }}
+                  }
+                </p>
+              }
+              @if (member.leadOwnerNotificationError) {
+                <p class="delivery-error meta-note">{{ member.leadOwnerNotificationError }}</p>
+              }
+              @if (member.leadOwnerNotificationStatus === 'failed') {
+                <div class="card-actions">
+                  <button
+                    type="button"
+                    (click)="retryOwnerAlert(member)"
+                    [disabled]="retryingOwnerNotification()"
+                  >
+                    {{ retryingOwnerNotification() ? 'Queueing...' : 'Retry owner alert' }}
+                  </button>
+                </div>
+              }
+            </div>
+          }
+
+          <div class="member-card">
+            <div class="member-card-header">
+              <h3>WhatsApp Reminder</h3>
+              <span class="status-pill" [class]="member.reminderStatus === 'sent' ? 'sent' : member.reminderStatus === 'scheduled' ? 'scheduled' : member.reminderStatus === 'failed' ? 'failed' : 'neutral'">
+                {{ member.reminderStatus || 'none' }}
+              </span>
+            </div>
+
+            <div class="form-grid">
+              <label class="full-width">
+                Send Reminder At
+                <input
+                  type="datetime-local"
+                  [ngModel]="reminderAt()"
+                  (ngModelChange)="reminderAt.set($event)"
+                />
+              </label>
+
+              <label class="full-width">
+                Custom Message (optional — defaults to friendly payment/follow-up reminder)
+                <textarea
+                  rows="2"
+                  placeholder="Leave blank to send automatic reminder with UPI link (if unpaid)."
+                  [ngModel]="reminderMessage()"
+                  (ngModelChange)="reminderMessage.set($event)"
+                ></textarea>
+              </label>
+            </div>
+
+            <div class="card-actions">
+              <button
+                type="button"
+                (click)="saveReminder(member)"
+                [disabled]="savingReminder() || !reminderAt()"
+              >
+                {{ savingReminder() ? 'Saving...' : 'Set Reminder' }}
+              </button>
+
+              @if (member.reminderStatus === 'scheduled') {
+                <button
+                  class="delete-button"
+                  type="button"
+                  (click)="clearReminder(member)"
+                  [disabled]="savingReminder()"
+                >
+                  Cancel Reminder
+                </button>
+              }
+            </div>
+
+            @if (member.reminderStatus === 'scheduled' && member.reminderAt) {
+              <p class="meta-note">Scheduled for {{ member.reminderAt | date:'medium' }}</p>
+            }
+            @if (member.reminderSentAt) {
+              <p class="meta-note">Reminder sent {{ member.reminderSentAt | date:'medium' }}</p>
+            }
+            @if (member.reminderError) {
+              <p class="delivery-error meta-note">{{ member.reminderError }}</p>
             }
           </div>
         </div>
@@ -159,6 +402,119 @@
       }
     </section>
   </main>
+
+  @if (announcementDialogOpen()) {
+    <div class="modal-backdrop">
+      <section
+        class="announcement-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="announcement-dialog-title"
+      >
+        <div class="announcement-dialog-header">
+          <div>
+            <h2 id="announcement-dialog-title">Active-member announcement</h2>
+            <p>Only paid members are eligible. Messages are sent one at a time with a random 5–15 second delay.</p>
+          </div>
+          <button
+            class="close-button"
+            type="button"
+            aria-label="Close announcements"
+            (click)="closeAnnouncementDialog()"
+          >
+            ×
+          </button>
+        </div>
+
+        @if (announcementOverview(); as overview) {
+          <p class="announcement-usage">
+            Today's send attempts: <strong>{{ overview.attemptsToday }} / {{ overview.dailyLimit }}</strong>
+            <span>({{ overview.remainingToday }} remaining, {{ overview.timezone }} day)</span>
+          </p>
+        }
+
+        <label class="announcement-message">
+          Message
+          <textarea
+            rows="4"
+            maxlength="1000"
+            placeholder="Write a holiday closure notice or schedule update."
+            [ngModel]="announcementMessage()"
+            (ngModelChange)="updateAnnouncementMessage($event)"
+          ></textarea>
+          <span>{{ announcementMessage().length }} / 1000</span>
+        </label>
+
+        <div class="announcement-actions">
+          <button
+            type="button"
+            (click)="previewAnnouncement()"
+            [disabled]="announcementBusy() || !announcementMessage().trim()"
+          >
+            {{ announcementBusy() ? 'Working...' : 'Preview recipients' }}
+          </button>
+          @if (announcementPreview(); as preview) {
+            <button
+              type="button"
+              class="secondary-button"
+              (click)="queueAnnouncement()"
+              [disabled]="announcementBusy() || preview.recipientCount === 0"
+            >
+              {{ announcementBusy() ? 'Queueing...' : 'Confirm and queue' }}
+            </button>
+          }
+        </div>
+
+        @if (announcementPreview(); as preview) {
+          <div class="announcement-preview">
+            <strong>Preview: {{ preview.recipientCount }} active members</strong>
+            <p>At most {{ preview.dailyLimit }} send attempts per day; failed attempts count toward the cap.</p>
+            @if (preview.requiresMultiDayConfirmation) {
+              <p class="announcement-warning">
+                This exceeds 50 recipients and will take approximately {{ preview.estimatedDays }} days. You will be asked to confirm before queueing.
+              </p>
+            }
+            <blockquote>{{ preview.message }}</blockquote>
+          </div>
+        }
+
+        @if (announcementError()) {
+          <p class="banner error">{{ announcementError() }}</p>
+        }
+        @if (announcementSuccess()) {
+          <p class="banner success">{{ announcementSuccess() }}</p>
+        }
+
+        <div class="announcement-queue">
+          <h3>Recent queue</h3>
+          @for (campaign of announcementOverview()?.announcements ?? []; track campaign.id) {
+            <article class="announcement-item">
+              <div>
+                <strong>{{ campaign.status }} · {{ campaign.totalRecipients }} recipients</strong>
+                <p>{{ campaign.message }}</p>
+                <small>
+                  Sent {{ campaign.counts.sent ?? 0 }} · Pending {{ campaign.counts.pending ?? 0 }} ·
+                  Failed {{ campaign.counts.failed ?? 0 }} · Skipped {{ campaign.counts.skipped ?? 0 }}
+                </small>
+              </div>
+              @if (campaign.status === 'queued') {
+                <button
+                  type="button"
+                  class="delete-button"
+                  (click)="cancelAnnouncement(campaign.id)"
+                  [disabled]="cancellingAnnouncementId() === campaign.id"
+                >
+                  {{ cancellingAnnouncementId() === campaign.id ? 'Cancelling...' : 'Cancel' }}
+                </button>
+              }
+            </article>
+          } @empty {
+            <p class="meta-note">No announcements queued.</p>
+          }
+        </div>
+      </section>
+    </div>
+  }
 
   @if (qrDialogOpen()) {
     <div class="modal-backdrop">

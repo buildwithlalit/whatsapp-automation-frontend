@@ -5,6 +5,9 @@ import { environment } from '../../../environments/environment';
 
 import {
   Chat,
+  AnnouncementCampaign,
+  AnnouncementOverview,
+  AnnouncementPreview,
   Member,
   Message,
   WhatsAppStatus
@@ -74,5 +77,91 @@ export class WhatsAppService {
     return this.http.delete<{ success: boolean; _id: string }>(
       `${this.apiUrl}/members/${encodeURIComponent(memberId)}`
     );
+  }
+
+  sendUpi(
+    memberId: string,
+    payload: { amount?: number; upiId?: string; note?: string }
+  ) {
+    return this.http.post<{ success: boolean; member: Member }>(
+      `${this.apiUrl}/members/${encodeURIComponent(memberId)}/send-upi`,
+      payload
+    );
+  }
+
+  updatePayment(
+    memberId: string,
+    payload: {
+      paymentMode?: 'pending' | 'cash' | 'online';
+      paymentStatus?: 'unpaid' | 'link_sent' | 'paid';
+      paymentAmount?: number;
+    }
+  ) {
+    return this.http.patch<{ success: boolean; member: Member }>(
+      `${this.apiUrl}/members/${encodeURIComponent(memberId)}/payment`,
+      payload
+    );
+  }
+
+  updateMembershipExpiry(memberId: string, membershipExpiresOn: string | null) {
+    return this.http.patch<{ success: boolean; member: Member }>(
+      `${this.apiUrl}/members/${encodeURIComponent(memberId)}/expiry`,
+      { membershipExpiresOn }
+    );
+  }
+
+  retryOwnerNotification(memberId: string) {
+    return this.http.post<{ success: boolean; member: Member }>(
+      `${this.apiUrl}/members/${encodeURIComponent(memberId)}/retry-owner-notification`,
+      {}
+    );
+  }
+
+  scheduleReminder(
+    memberId: string,
+    payload: { reminderAt: string; reminderMessage?: string }
+  ) {
+    return this.http.post<{ success: boolean; member: Member }>(
+      `${this.apiUrl}/members/${encodeURIComponent(memberId)}/reminder`,
+      payload
+    );
+  }
+
+  cancelReminder(memberId: string) {
+    return this.http.delete<{ success: boolean; member: Member }>(
+      `${this.apiUrl}/members/${encodeURIComponent(memberId)}/reminder`
+    );
+  }
+
+  previewAnnouncement(message: string) {
+    return this.http.post<AnnouncementPreview>(
+      `${this.apiUrl}/announcements/preview`,
+      { message }
+    );
+  }
+
+  listAnnouncements() {
+    return this.http.get<AnnouncementOverview>(
+      `${this.apiUrl}/announcements`
+    );
+  }
+
+  createAnnouncement(payload: {
+    message: string;
+    previewCount: number;
+    confirmed: true;
+    confirmedOver50: boolean;
+  }) {
+    return this.http.post<{
+      success: boolean;
+      announcement: AnnouncementCampaign;
+    }>(`${this.apiUrl}/announcements`, payload);
+  }
+
+  cancelAnnouncement(announcementId: string) {
+    return this.http.delete<{
+      success: boolean;
+      announcement: { id: string; status: 'cancelled' };
+    }>(`${this.apiUrl}/announcements/${encodeURIComponent(announcementId)}`);
   }
 }
