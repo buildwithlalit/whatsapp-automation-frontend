@@ -1,0 +1,203 @@
+<div class="dashboard">
+  <header class="topbar">
+    <h1>WhatsApp Automation</h1>
+
+    <div class="header-actions">
+      <span class="status" [class.connected]="connected()">
+        {{ status() }}
+      </span>
+
+      @if (!connected()) {
+        <button
+          class="connect-button"
+          type="button"
+          (click)="generateQR()"
+          [disabled]="loading() || status() === 'INITIALIZING'"
+        >
+          @if (loading() || status() === 'INITIALIZING') {
+            Connecting...
+          } @else if (qrCode()) {
+            Show QR code
+          } @else {
+            Connect WhatsApp
+          }
+        </button>
+      }
+
+      <button class="logout-button" type="button" (click)="logout()">
+        Logout
+      </button>
+    </div>
+  </header>
+
+  <main class="main-layout">
+    <aside class="sidebar" aria-label="Gym members list">
+      <div class="sidebar-header">
+        <h2>Members</h2>
+        <span class="member-count">{{ members().length }}</span>
+      </div>
+
+      <div class="member-list">
+        @for (member of members(); track member._id) {
+          <button
+            class="member-item"
+            [class.active]="selectedMember()?._id === member._id"
+            [attr.aria-current]="selectedMember()?._id === member._id ? 'true' : null"
+            type="button"
+            (click)="openMember(member)"
+          >
+            <span class="member-copy">
+              <span class="member-name">{{ member.name }}</span>
+              <span class="member-phone">{{ member.phone }}</span>
+              <span class="member-plan">
+                {{ member.planType || 'No plan selected' }}
+              </span>
+            </span>
+
+            <span class="member-meta">
+              <time>{{ member.submittedAt | date:'shortDate' }}</time>
+              <span class="status-pill" [class]="member.welcomeStatus">
+                {{ member.welcomeStatus }}
+              </span>
+            </span>
+          </button>
+        } @empty {
+          <p class="list-empty">No member registrations yet.</p>
+        }
+      </div>
+    </aside>
+
+    <section class="member-window" aria-label="Member details">
+      @if (selectedMember(); as member) {
+        <header class="member-header">
+          <div>
+            <h2>{{ member.name }}</h2>
+            <p>Registered {{ member.submittedAt | date:'medium' }}</p>
+          </div>
+
+          <div class="member-actions">
+            <button
+              type="button"
+              (click)="retryWelcome(member)"
+              [disabled]="!connected() || retryingMemberId() === member._id"
+              [title]="connected() ? 'Send welcome message on WhatsApp' : 'Connect WhatsApp first'"
+            >
+              @if (retryingMemberId() === member._id) {
+                Sending...
+              } @else if (member.welcomeStatus === 'sent') {
+                Resend Welcome
+              } @else {
+                Send Welcome
+              }
+            </button>
+
+            <button
+              class="delete-button"
+              type="button"
+              (click)="deleteMember(member)"
+              [disabled]="deletingMemberId() === member._id"
+            >
+              {{ deletingMemberId() === member._id ? 'Deleting...' : 'Delete' }}
+            </button>
+          </div>
+        </header>
+
+        <div class="member-details-scroll">
+          <div class="member-card">
+            <div class="member-card-header">
+              <h3>Registration Details</h3>
+              <span class="status-pill" [class]="member.welcomeStatus">
+                Welcome: {{ member.welcomeStatus }}
+              </span>
+            </div>
+
+            <dl class="member-fields">
+              <div>
+                <dt>Phone</dt>
+                <dd>{{ member.phone }}</dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd>{{ member.email || '—' }}</dd>
+              </div>
+              <div>
+                <dt>Age</dt>
+                <dd>{{ member.age ?? '—' }}</dd>
+              </div>
+              <div>
+                <dt>Plan Type</dt>
+                <dd>{{ member.planType || '—' }}</dd>
+              </div>
+              <div class="full-width">
+                <dt>Address</dt>
+                <dd>{{ member.address || '—' }}</dd>
+              </div>
+              @if (member.welcomeSentAt) {
+                <div>
+                  <dt>Welcome Sent</dt>
+                  <dd>{{ member.welcomeSentAt | date:'medium' }}</dd>
+                </div>
+              }
+              @if (member.welcomeError) {
+                <div class="full-width">
+                  <dt>Delivery Note</dt>
+                  <dd class="delivery-error">{{ member.welcomeError }}</dd>
+                </div>
+              }
+            </dl>
+
+            @if (memberError()) {
+              <p class="error-message">{{ memberError() }}</p>
+            }
+          </div>
+        </div>
+      } @else {
+        <div class="empty-state">
+          <h2>Select a member</h2>
+          <p>New Google Form registrations appear here in real time.</p>
+        </div>
+      }
+    </section>
+  </main>
+
+  @if (qrDialogOpen()) {
+    <div class="modal-backdrop">
+      <section
+        class="qr-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="qr-dialog-title"
+      >
+        <div class="qr-dialog-header">
+          <h2 id="qr-dialog-title">Connect WhatsApp</h2>
+          <button
+            class="close-button"
+            type="button"
+            aria-label="Close QR code dialog"
+            (click)="closeQrDialog()"
+          >
+            ×
+          </button>
+        </div>
+
+        @if (connected()) {
+          <p class="connected-message">WhatsApp connected successfully!</p>
+          <button type="button" (click)="closeQrDialog()">Done</button>
+        } @else if (status() === 'AUTHENTICATED') {
+          <p class="qr-waiting">QR scanned! Syncing WhatsApp, please wait...</p>
+        } @else if (qrCode(); as qr) {
+          <img class="qr-code" [src]="qr" alt="WhatsApp login QR code" />
+          <p>Scan this code using WhatsApp Linked Devices.</p>
+        } @else {
+          <p class="qr-waiting">
+            {{ loading() ? 'Starting WhatsApp...' : 'Waiting for a QR code...' }}
+          </p>
+        }
+
+        @if (error()) {
+          <p class="error-message">{{ error() }}</p>
+        }
+      </section>
+    </div>
+  }
+</div>
